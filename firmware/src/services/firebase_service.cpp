@@ -168,7 +168,11 @@ bool FirebaseService::pushTelemetry(const TelemetrySnapshot& t) {
     int code = 0;
     requestJson("PATCH", url, body, code);
     if (code == 401) _idToken = "";
-    return (code >= 200 && code < 300);
+    if (code < 200 || code >= 300) {
+        Serial.printf("[FB] RTDB PATCH failed (HTTP %d)\n", code);
+        return false;
+    }
+    return true;
 }
 
 bool FirebaseService::uploadEvent(const StoredEvent& stored) {

@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <WiFi.h>
 #include <Wire.h>
 #include <cstring>
 #include <esp_task_wdt.h>
@@ -31,8 +32,29 @@ AccidentEngine accidentEngine;
 StateManager stateManager(Config::DEVICE_ID);
 
 uint32_t lastEngineMs = 0;
+uint32_t lastTelemetryPubMs = 0;
 uint32_t lastDiagMs = 0;
+bool debugMode = Config::DEBUG_SERIAL_DEFAULT;
 constexpr uint32_t ENGINE_INTERVAL_MS = 20;  // 50 Hz fusion loop
+constexpr uint32_t TELEMETRY_PUB_INTERVAL_MS = 1000;
+
+void scanI2cBus() {
+    Serial.println("[I2C] Scanning GPIO 8 (SDA) / GPIO 9 (SCL)...");
+    uint8_t found = 0;
+    for (uint8_t addr = 1; addr < 127; addr++) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() == 0) {
+            const char* name = (addr == 0x68 || addr == 0x69) ? "MPU6050"
+                             : (addr == 0x57) ? "MAX30102"
+                             : "UNKNOWN";
+            Serial.printf("[I2C] Found 0x%02X (%s)\n", addr, name);
+            found++;
+        }
+    }
+    if (found == 0) {
+        Serial.println("[I2C] No I2C devices detected! Check 3.3V & SDA/SCL wiring.");
+    }
+}
 
 char activeGsmEventId[32]{};
 char emergencyContact[24]{};
@@ -111,12 +133,15 @@ void setup() {
     localStorage.begin();
     powerManager.begin(PIN_BAT_ADC);
     sensors.begin();
+    scanI2cBus();
     buzzer.begin(PIN_BUZZER, true);
     button.begin(PIN_BUTTON, Config::BUTTON_DEBOUNCE_MS, Config::BUTTON_LONG_PRESS_MS);
     gsm.begin(PIN_GSM_RX, PIN_GSM_TX, Config::GSM_BAUD);
     smsService.begin(&gsm);
     callService.begin(&gsm);
     comm.begin();
+
+    Serial.println("[CMD] 'd'=Toggle 10s debug | 'c'=MQ3 cal | 'r'=Reset alert | 'x'=Clear NVS");
 
     StoredEvent pendingGsm{};
     if (localStorage.peekPendingGsm(pendingGsm)) {
@@ -171,7 +196,10 @@ void loop() {
 
     if (Serial.available() > 0) {
         const char cmd = static_cast<char>(Serial.read());
-        if (cmd == 'c' || cmd == 'C') sensors.recalibrateMq3();
+        if (cmd == 'd' || cmd == 'D') {
+            debugMode = !debugMode;
+            Serial.printf("[DEBUG] 10s verbose monitor: %s\n", debugMode ? "ON" : "OFF");
+        } else if (cmd == 'c' || cmd == 'C') sensors.recalibrateMq3();
         else if (cmd == 'r' || cmd == 'R') {
             buzzer.stop();
             stateManager.acknowledgeAndReset();
@@ -223,8 +251,8 @@ void loop() {
         if (callEnabled) callService.queueEmergencyCall(emergencyContact);
     }
 
-    if (now - lastDiagMs >= Config::DIAGNOSTIC_INTERVAL_MS) {
-        lastDiagMs = now;
+    if (now - lastTelemetryPubMs >= TELEMETRY_PUB_INTERVAL_MS) {
+        lastTelemetryPubMs = now;
         const PowerStatus pwr = powerManager.getStatus();
         const GsmStatus g = gsm.getStatus();
         const CloudStatus cs = comm.getStatus();
@@ -240,12 +268,58 @@ void loop() {
             cs.wifiRssi, g.networkRegistered, g.csq,
             now / 1000};
         comm.publishTelemetry(tel);
+    }
 
-        Serial.printf("[STATUS] %s | WiFi=%s(%d) FB=%s GSM=%s | NVS_pend=%u\n",
+    if (debugMode && (now - lastDiagMs >= Config::DIAGNOSTIC_INTERVAL_MS)) {
+        lastDiagMs = now;
+        const PowerStatus pwr = powerManager.getStatus();
+        const GsmStatus g = gsm.getStatus();
+        const CloudStatus cs = comm.getStatus();
+        const bool adminOnline = cs.lastTelemetryOk && cs.lastSyncMs > 0 && ((now - cs.lastSyncMs) < 35000);
+
+        Serial.println("\n--- SENTINEL DEBUG (10s) ---");
+        Serial.printf("STATE: %s | Uptime: %lus | NVS pending: %u\n",
                       StateManager::stateToString(stateManager.getState()),
-                      cs.wifiConnected ? "OK" : "NO", cs.wifiRssi,
-                      cs.firebaseAuthed ? "AUTH" : "NO",
-                      g.networkRegistered ? "REG" : "NO",
+                      static_cast<unsigned long>(now / 1000),
                       localStorage.getPendingCloudCount());
+        Serial.printf("CONNECTED: MPU6050=%s | MAX30102=%s | GPS=%s | MQ3=%s | GSM_MODEM=%s\n",
+                      s.mpuHealthy ? "OK" : "NO",
+                      s.max30102Healthy ? "OK" : "NO",
+                      (s.gps.charsProcessed > 0) ? "OK" : "NO_DATA",
+                      (s.mq3.state == Mq3State::FAULT) ? "FAULT" : "OK",
+                      g.modemResponding ? "OK" : "NO");
+        Serial.printf("MPU6050: A=(%.2f, %.2f, %.2f) m/s2 | G=(%.2f, %.2f, %.2f) rad/s | Tilt=%.1f deg\n",
+                      s.imu.accelX, s.imu.accelY, s.imu.accelZ,
+                      s.imu.gyroX, s.imu.gyroY, s.imu.gyroZ, det.tiltDeg);
+        Serial.printf("GPS: Fix=%s | Sats=%lu | Lat=%.6f, Lng=%.6f | Spd=%.1f km/h\n",
+                      s.gps.hasFix ? "YES" : "NO",
+                      static_cast<unsigned long>(s.gps.satellites),
+                      s.gps.latitude, s.gps.longitude, s.gps.speedKmh);
+        Serial.printf("MAX30102: Finger=%s | Valid=%s | BPM=%.1f | IR=%lu\n",
+                      s.heartRate.fingerDetected ? "YES" : "NO",
+                      s.heartRate.signalValid ? "YES" : "NO",
+                      s.heartRate.bpm,
+                      static_cast<unsigned long>(s.heartRate.irValue));
+        Serial.printf("MQ3: %s | Raw=%u | mV=%d | Base=%d | Warn=%s\n",
+                      Mq3Driver::stateToString(s.mq3.state),
+                      s.mq3.rawAdc, s.mq3.millivolts, s.mq3.baselineMv,
+                      s.mq3.warningActive ? "YES" : "NO");
+        Serial.printf("POWER: %.2fV (%u%%) | Low=%s | PwrLoss=%s\n",
+                      pwr.voltage, pwr.percent,
+                      pwr.lowBattery ? "YES" : "NO",
+                      pwr.powerLossDetected ? "YES" : "NO");
+        Serial.printf("NET: WiFi=%s (IP=%s, RSSI=%ddBm) | FB_Auth=%s | AdminPanel=%s (lastSync=%lus ago)\n",
+                      cs.wifiConnected ? "CONNECTED" : "DISCONNECTED",
+                      cs.wifiConnected ? WiFi.localIP().toString().c_str() : "0.0.0.0",
+                      cs.wifiRssi,
+                      cs.firebaseAuthed ? "OK" : "NO",
+                      adminOnline ? "ONLINE" : "OFFLINE",
+                      cs.lastSyncMs > 0 ? static_cast<unsigned long>((now - cs.lastSyncMs) / 1000) : 0UL);
+        Serial.printf("GSM: SIM=%s | Reg=%s | CSQ=%u (%ddBm) | SMS=%s\n",
+                      g.simReady ? "READY" : "NO",
+                      g.networkRegistered ? "YES" : "NO",
+                      g.csq, g.rssiDbm,
+                      SmsService::stateToString(smsService.getState()));
+        Serial.println("----------------------------");
     }
 }

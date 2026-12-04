@@ -28,7 +28,7 @@ constexpr uint32_t GSM_BAUD = 9600;
 constexpr uint32_t I2C_FREQ_HZ = 100000;  // 100kHz standard mode for reliable breadboard wiring
 
 // Emergency Contact (Override via Firebase config in Phase 6+)
-constexpr const char* EMERGENCY_CONTACT_PRIMARY = "+8801XXXXXXXXX";
+constexpr const char* EMERGENCY_CONTACT_PRIMARY = "+8801615971641";
 constexpr uint32_t GSM_POLL_INTERVAL_MS = 15000;
 constexpr uint32_t GSM_AT_TIMEOUT_MS = 3000;
 constexpr uint32_t GSM_SMS_TIMEOUT_MS = 15000;
@@ -53,5 +53,6 @@ constexpr int MQ3_FAULT_MIN_MV = 50;              // Open/short-to-GND fault thr
 constexpr int MQ3_FAULT_MAX_MV = 3250;            // Short-to-rail / missing divider fault threshold
 
 // Telemetry Print Interval (ms)
-constexpr uint32_t DIAGNOSTIC_INTERVAL_MS = 1000;
+constexpr bool DEBUG_SERIAL_DEFAULT = true;
+constexpr uint32_t DIAGNOSTIC_INTERVAL_MS = 10000;  // 10s debug report
 }  // namespace Config

@@ -12,6 +12,7 @@ struct CloudStatus {
     bool wifiConnected;
     int wifiRssi;
     bool firebaseAuthed;
+    bool lastTelemetryOk;
     uint32_t lastSyncMs;
 };
 
@@ -55,6 +56,7 @@ private:
     bool _wifiConnected = false;
     int _wifiRssi = 0;
     bool _firebaseAuthed = false;
+    bool _lastTelemetryOk = false;
     uint32_t _lastSyncMs = 0;
 
     static void networkTaskEntry(void* arg);

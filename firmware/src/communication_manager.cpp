@@ -80,7 +80,7 @@ void CommunicationManager::queueCommandAck(const char* commandId, const char* st
 }
 
 CloudStatus CommunicationManager::getStatus() const {
-    return {_wifiConnected, _wifiRssi, _firebaseAuthed, _lastSyncMs};
+    return {_wifiConnected, _wifiRssi, _firebaseAuthed, _lastTelemetryOk, _lastSyncMs};
 }
 
 void CommunicationManager::networkTaskEntry(void* arg) {
@@ -148,8 +148,11 @@ void CommunicationManager::runNetworkLoop() {
                     }
                     xSemaphoreGive(_mutex);
                 }
-                if (hasT && _firebase.pushTelemetry(t)) {
-                    _lastSyncMs = now;
+                if (hasT) {
+                    _lastTelemetryOk = _firebase.pushTelemetry(t);
+                    if (_lastTelemetryOk) {
+                        _lastSyncMs = now;
+                    }
                 }
             }
 
@@ -187,6 +190,7 @@ void CommunicationManager::runNetworkLoop() {
             _firebaseAuthed = _firebase.isAuthenticated();
         } else {
             _firebaseAuthed = false;
+            _lastTelemetryOk = false;
         }
 
         vTaskDelay(pdMS_TO_TICKS(100));

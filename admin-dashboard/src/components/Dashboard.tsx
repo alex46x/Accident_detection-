@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { signOut, type User } from "firebase/auth";
 import { off, onValue, ref, set, update } from "firebase/database";
-import { collection, limit, onSnapshot, orderBy, query } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
   Activity,
@@ -138,10 +138,22 @@ export function Dashboard({ user }: { user: User }) {
   }
 
   async function verifyAccident(eventId: string, status: "ACKNOWLEDGED" | "FALSE_ALARM") {
-    if (!functionsClient) return;
     try {
-      const fn = httpsCallable(functionsClient, "acknowledgeAccident");
-      await fn({ eventId, status });
+      if (functionsClient) {
+        const fn = httpsCallable(functionsClient, "acknowledgeAccident");
+        await fn({ eventId, status });
+        setStatusMsg(`Event ${eventId} marked ${status}`);
+        return;
+      }
+    } catch {
+      // Fallback for Firebase Spark (Free) plan without Cloud Functions
+    }
+    if (!firestore) return;
+    try {
+      await updateDoc(doc(firestore, "accidents", eventId), {
+        verificationStatus: status,
+        acknowledgedBy: user.email ?? user.uid,
+      });
       setStatusMsg(`Event ${eventId} marked ${status}`);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Failed to verify event");
