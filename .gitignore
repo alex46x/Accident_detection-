@@ -1,0 +1,28 @@
+# PlatformIO / Firmware
+.pio/
+.vscode/.browse.c_cpp.db*
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch
+
+# Node / Next.js / Firebase Functions
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+
+# Environment & Secrets (NEVER commit credentials)
+.env
+.env.*
+!.env.example
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+secrets/
+firmware/include/secrets.h
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

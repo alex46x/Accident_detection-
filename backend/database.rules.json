@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "devices": {
+      "$deviceId": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth.token.admin === true || auth.token.deviceId === $deviceId)",
+        "status": { ".validate": "newData.isString()" },
+        "lastSeen": { ".validate": "newData.isNumber()" }
+      }
+    },
+    "configurations": {
+      "$deviceId": {
+        ".read": "auth != null && (auth.token.admin === true || auth.token.deviceId === $deviceId)",
+        ".write": "auth != null && auth.token.admin === true"
+      }
+    },
+    "commands": {
+      "$deviceId": {
+        "$commandId": {
+          ".read": "auth != null && (auth.token.admin === true || auth.token.deviceId === $deviceId)",
+          ".write": "auth != null && (auth.token.admin === true || auth.token.deviceId === $deviceId)"
+        }
+      }
+    }
+  }
+}
